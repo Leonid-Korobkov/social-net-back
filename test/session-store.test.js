@@ -15,6 +15,7 @@ function load(file, stubs) {
     exports: mod.exports,
     require: name => {
       if (Object.hasOwn(stubs, name)) return stubs[name]
+      if (name === '../utils/demo-account') return require('../utils/demo-account')
       if (name === '../utils/session-store-error') return require('../utils/session-store-error')
       throw new Error('Unstubbed import: ' + name)
     },

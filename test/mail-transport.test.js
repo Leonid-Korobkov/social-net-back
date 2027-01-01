@@ -60,7 +60,7 @@ function loadController(sendResult, {verified=true, registering=false}={}) {
     'ua-parser-js':class{},axios:{},'../services/websocket.service':{},'../services/webpush.service':{}
   }
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'..','controllers/UserController.js'),'utf8'),{
-    module:mod,exports:mod.exports,require:n=>{if(Object.hasOwn(stub,n))return stub[n];throw Error(n)},
+    module:mod,exports:mod.exports,require:n=>{if(n==='../utils/demo-account')return require('../utils/demo-account');if(Object.hasOwn(stub,n))return stub[n];throw Error(n)},
     Date,Buffer,console:{log(){},error(){}},process:{env:{NODE_ENV:'production'}}
   })
   return mod.exports

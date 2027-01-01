@@ -1,5 +1,6 @@
 const socketIO = require('socket.io')
 const redisService = require('./redis.service')
+const { isDemoUser } = require('../utils/demo-account')
 
 class WebSocketService {
   constructor() {
@@ -30,20 +31,18 @@ class WebSocketService {
       // Обработка аутентификации пользователя
       socket.on('authenticate', async (userId) => {
         try {
-          console.log(
-            `Аутентификация пользователя ${userId} для сокета ${socket.id}`
-          )
-
-          // Инициализируем структуру для пользователя если её нет
-          if (!this.userSockets.has(userId)) {
-            this.userSockets.set(userId, new Map())
-          }
-
           const cookieHeader = socket.handshake.headers.cookie
-          const sessionIdMatch = cookieHeader
-            ? cookieHeader.match(/sessionId=([^;]+)/)
-            : null
-          const sessionId = sessionIdMatch ? sessionIdMatch[1] : null
+          const sessionIdMatch = cookieHeader?.match(/(?:^|;\s*)sessionId=([^;]+)/)
+          const sessionId = sessionIdMatch?.[1]
+          if (!sessionId) return
+          const session = await redisService.getSession(sessionId)
+          // Never trust a user id sent by the client. A public demo must not
+          // join anyone else's session-update channel, including other demos.
+          if (!session?.user?.isEmailVerified || isDemoUser(session.user) ||
+              String(session.user.id) !== String(userId)) return
+          userId = session.user.id
+          if (socket.userId != null && socket.userId !== userId) return
+          if (!this.userSockets.has(userId)) this.userSockets.set(userId, new Map())
 
           // Сохраняем информацию о сокете
           this.userSockets.get(userId).set(socket.id, {
@@ -55,9 +54,7 @@ class WebSocketService {
           socket.userId = userId
           socket.sessionId = sessionId
 
-          console.log(
-            `Пользователь ${userId} аутентифицирован, сессия: ${sessionId}`
-          )
+          console.log(`Пользователь ${userId} аутентифицирован`)
         } catch (error) {
           console.error('Ошибка при аутентификации сокета:', error)
           socket.disconnect(true)

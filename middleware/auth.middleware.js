@@ -6,6 +6,7 @@ const UAParser = require('ua-parser-js')
 const axios = require('axios')
 const { v4: uuidv4 } = require('uuid')
 const requestIp = require('request-ip')
+const { isDemoUser, demoGuard } = require('../utils/demo-account')
 
 // Rate limiter для защиты от брутфорса
 const loginLimiter = rateLimit({
@@ -47,7 +48,7 @@ const authMiddleware = async (req, res, next) => {
     }
 
     // Обновляем время последней активности
-    await redisService.updateSessionActivity(sessionId)
+    if (!isDemoUser(session.user)) await redisService.updateSessionActivity(sessionId)
 
     // Проверяем, подтвержден ли email
     if (!session.user.isEmailVerified) {
@@ -61,7 +62,7 @@ const authMiddleware = async (req, res, next) => {
     // Добавляем пользователя и сессию в объект запроса
     req.user = session.user
     req.session = session
-    next()
+    return demoGuard(req, res, next)
   } catch (error) {
     console.error('Ошибка аутентификации:', error)
     if (isSessionStoreUnavailable(error)) return res.status(503).json({ error: error.message })

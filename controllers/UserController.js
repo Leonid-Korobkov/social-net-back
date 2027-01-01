@@ -14,6 +14,7 @@ const UAParser = require('ua-parser-js')
 const axios = require('axios')
 const websocketService = require('../services/websocket.service')
 const webpush = require('../services/webpush.service')
+const { DEMO_PASSWORD, DEMO_SESSION_TTL, isDemoEmail, isDemoUsername, isDemoUser, getOrCreateDemoUser, demoDenied } = require('../utils/demo-account')
 
 // Список разрешённых доменов
 const allowedEmailDomains = [
@@ -62,8 +63,9 @@ const createSession = async (user, req, res) => {
   const userAgent = new UAParser(req.headers['user-agent'])
   const ipAddress = requestIp.getClientIp(req)
 
+  const demo = isDemoUser(user)
   let geo = {}
-  try {
+  if (!demo) try {
     const response = await axios.get(
       `http://ip-api.com/json/${ipAddress}?lang=ru`,
       { timeout: 1500 }
@@ -98,17 +100,17 @@ const createSession = async (user, req, res) => {
       avatarUrl: user.avatarUrl
     }
   }
-  const saved = await redisService.setSession(sessionId, sessionData)
+  const saved = await redisService.setSession(sessionId, sessionData, demo ? DEMO_SESSION_TTL : undefined)
   if (!saved) throw sessionStoreUnavailable()
   res.cookie('sessionId', sessionId, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'none',
     // maxAge: 30 * 24 * 60 * 60 * 1000 // 30 дней в миллисекундах
-    maxAge: 100 * 365 * 24 * 60 * 60 * 1000 // 100 лет
+    maxAge: demo ? DEMO_SESSION_TTL * 1000 : 100 * 365 * 24 * 60 * 60 * 1000
   })
 
-  await prisma.authLog.create({
+  if (!demo) await prisma.authLog.create({
     data: {
       sessionId: sessionData.sessionId || '',
       userId: sessionData.userId || '',
@@ -132,6 +134,8 @@ const createSession = async (user, req, res) => {
 const UserController = {
   async register(req, res) {
     const { email, password, name, userName } = req.body
+
+    if (isDemoEmail(email) || isDemoUsername(userName)) return demoDenied(res)
 
     if (!email || !password || !name || !userName) {
       return res.status(400).json({ error: 'Все поля должны быть заполнены' })
@@ -329,6 +333,15 @@ const UserController = {
     }
 
     try {
+      // Public demo sign-in is isolated from normal verification, lockouts and email.
+      if (isDemoEmail(email)) {
+        if (password !== DEMO_PASSWORD) {
+          return res.status(400).json({ error: 'Неверная почта или пароль' })
+        }
+        const user = await getOrCreateDemoUser(prisma, bcrypt)
+        const session = await createSession(user, req, res)
+        return res.json({ user: session.user })
+      }
       const user = await prisma.user.findUnique({ where: { email } })
       if (!user) {
         return res.status(400).json({ error: 'Неверная почта или пароль' })
@@ -534,6 +547,8 @@ const UserController = {
     const { name, email, bio, location, dateOfBirth, userName, avatar } =
       req.body
     id = parseInt(id)
+
+    if (isDemoUser(req.user) || isDemoEmail(email) || isDemoUsername(userName)) return demoDenied(res)
 
     if (id !== req.user.id) {
       return res.status(403).json({ error: 'Forbidden' })
@@ -968,6 +983,8 @@ const UserController = {
           .json({ errorMessage: 'Для удаления аккаунта введите Delete' })
       }
       const userId = parseInt(req.params.id)
+      if (isDemoUser(req.user)) return demoDenied(res)
+      if (userId !== req.user.id) return res.status(403).json({ error: 'Forbidden' })
       const user = await prisma.user.findUnique({ where: { id: userId } })
       if (!user) {
         return res.status(404).json({ errorMessage: 'Пользователь не найден' })
@@ -1051,6 +1068,7 @@ const UserController = {
 
   async forgotPassword(req, res) {
     const { email } = req.body
+    if (isDemoEmail(email)) return demoDenied(res)
 
     if (!email) {
       return res.status(400).json({ error: 'Email обязателен' })
@@ -1094,6 +1112,7 @@ const UserController = {
 
   async verifyResetCode(req, res) {
     const { email, code } = req.body
+    if (isDemoEmail(email)) return demoDenied(res)
 
     if (!email || !code) {
       return res.status(400).json({ error: 'Email и код обязательны' })
@@ -1134,6 +1153,7 @@ const UserController = {
 
   async resetPassword(req, res) {
     const { email, code, newPassword } = req.body
+    if (isDemoEmail(email)) return demoDenied(res)
 
     if (!email || !code || !newPassword) {
       return res

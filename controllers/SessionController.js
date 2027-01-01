@@ -1,11 +1,12 @@
 const redisService = require('../services/redis.service');
 const websocketService = require('../services/websocket.service');
+const { isDemoUser } = require('../utils/demo-account');
 
 class SessionController {
   async getUserSessions(req, res) {
     try {
       const userId = req.user.id;
-      const sessions = await redisService.getUserSessions(userId);
+      const sessions = isDemoUser(req.user) ? [req.session] : await redisService.getUserSessions(userId);
       
       // Добавляем флаг текущей сессии
       const sessionsWithCurrentFlag = sessions.map(session => ({
@@ -30,7 +31,7 @@ class SessionController {
         return res.status(404).json({ message: 'Сессия не найдена' });
       }
 
-      await websocketService.notifySessionTermination(userId, sessionId);
+      if (!isDemoUser(req.user)) await websocketService.notifySessionTermination(userId, sessionId);
       await redisService.deleteSession(sessionId);
       
       res.json({ message: 'Сессия успешно завершена' });
@@ -45,7 +46,7 @@ class SessionController {
       const sessionId = req.session.sessionId;
       const userId = req.user.id;
       
-      await websocketService.notifySessionTermination(userId, sessionId);
+      if (!isDemoUser(req.user)) await websocketService.notifySessionTermination(userId, sessionId);
       await redisService.deleteSession(sessionId);
       
       res.clearCookie('sessionId');
