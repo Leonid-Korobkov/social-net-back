@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken')
 const redisService = require('../services/redis.service')
+const { sessionStoreUnavailable, isSessionStoreUnavailable } = require('../utils/session-store-error')
 const rateLimit = require('express-rate-limit')
 const UAParser = require('ua-parser-js')
 const axios = require('axios')
@@ -63,6 +64,7 @@ const authMiddleware = async (req, res, next) => {
     next()
   } catch (error) {
     console.error('Ошибка аутентификации:', error)
+    if (isSessionStoreUnavailable(error)) return res.status(503).json({ error: error.message })
     res.status(500).json({ message: 'Внутренняя ошибка сервера' })
   }
 }
@@ -81,7 +83,8 @@ const createSessionMiddleware = async (req, res, next) => {
       let geo = {}
       try {
         const response = await axios.get(
-          `http://ip-api.com/json/${ipAddress}?lang=ru`
+          `http://ip-api.com/json/${ipAddress}?lang=ru`,
+          { timeout: 1500 }
         )
         geo = response.data
       } catch (error) {
@@ -107,7 +110,8 @@ const createSessionMiddleware = async (req, res, next) => {
         user: req.user || null
       }
 
-      await redisService.setSession(newSessionId, sessionData)
+      const saved = await redisService.setSession(newSessionId, sessionData)
+      if (!saved) throw sessionStoreUnavailable()
       res.cookie('sessionId', newSessionId, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -122,6 +126,7 @@ const createSessionMiddleware = async (req, res, next) => {
     next()
   } catch (error) {
     console.error('Ошибка создания сессии:', error)
+    if (isSessionStoreUnavailable(error)) return res.status(503).json({ error: error.message })
     res.status(500).json({ message: 'Внутренняя ошибка сервера' })
   }
 }

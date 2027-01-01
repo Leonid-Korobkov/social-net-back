@@ -5,6 +5,7 @@ const cloudinary = require('cloudinary').v2
 const { v4: uuidv4 } = require('uuid')
 const emailService = require('../services/email.service')
 const redisService = require('../services/redis.service')
+const { sessionStoreUnavailable, isSessionStoreUnavailable } = require('../utils/session-store-error')
 const { generateVerificationCode } = require('../utils/auth.utils')
 const requestIp = require('request-ip')
 const dns = require('dns')
@@ -64,7 +65,8 @@ const createSession = async (user, req, res) => {
   let geo = {}
   try {
     const response = await axios.get(
-      `http://ip-api.com/json/${ipAddress}?lang=ru`
+      `http://ip-api.com/json/${ipAddress}?lang=ru`,
+      { timeout: 1500 }
     )
     geo = response.data
   } catch (error) {
@@ -96,7 +98,8 @@ const createSession = async (user, req, res) => {
       avatarUrl: user.avatarUrl
     }
   }
-  await redisService.setSession(sessionId, sessionData)
+  const saved = await redisService.setSession(sessionId, sessionData)
+  if (!saved) throw sessionStoreUnavailable()
   res.cookie('sessionId', sessionId, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
@@ -271,10 +274,7 @@ const UserController = {
       // Создаем сессию после подтверждения email
       const session = await createSession(user, req, res)
 
-      console.log(
-        `[VERIFY_EMAIL] User: ${user.email} (${user.userName}), IP: ${session.ipAddress}, Data:`,
-        session
-      )
+      console.log('[VERIFY_EMAIL] Session created for user', user.id)
 
       res.json({
         message: 'Email успешно подтвержден',
@@ -311,6 +311,7 @@ const UserController = {
       })()
     } catch (error) {
       console.error('Error in verifyEmail', error)
+      if (isSessionStoreUnavailable(error)) return res.status(503).json({ error: error.message })
       return res.status(500).json({ error: 'Что-то пошло не так на сервере' })
     }
   },
@@ -407,10 +408,7 @@ const UserController = {
       // Создаем сессию после успешного входа
       const session = await createSession(user, req, res)
 
-      console.log(
-        `[Login] User: ${user.email} (${user.userName}), IP: ${session.ipAddress}, Data:`,
-        session
-      )
+      console.log('[Login] Session created for user', user.id)
       await websocketService.notifySessionUpdate(user.id, session.sessionId)
 
       res.json({
@@ -489,6 +487,7 @@ const UserController = {
       })()
     } catch (error) {
       console.error('Error in login', error)
+      if (isSessionStoreUnavailable(error)) return res.status(503).json({ error: error.message })
       return res.status(500).json({ error: 'Что-то пошло не так на сервере' })
     }
   },

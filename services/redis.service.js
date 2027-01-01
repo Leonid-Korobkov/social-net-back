@@ -1,5 +1,6 @@
 const Redis = require('ioredis');
 const config = require('../config/config');
+const { sessionStoreUnavailable } = require('../utils/session-store-error');
 
 class RedisService {
   constructor() {
@@ -9,7 +10,10 @@ class RedisService {
         const delay = Math.min(times * 50, 2000);
         return delay;
       },
-      maxRetriesPerRequest: 3
+      maxRetriesPerRequest: 3,
+      enableOfflineQueue: false,
+      connectTimeout: 3000,
+      commandTimeout: 2500
     });
 
     this.client.on('error', (err) => {
@@ -50,7 +54,7 @@ class RedisService {
       return data ? JSON.parse(data) : null;
     } catch (error) {
       console.error('Ошибка при получении сессии:', error);
-      return null;
+      throw sessionStoreUnavailable();
     }
   }
 
