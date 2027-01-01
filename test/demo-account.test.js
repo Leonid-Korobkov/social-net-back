@@ -4,8 +4,8 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const path = require('node:path')
 const demo = require('../utils/demo-account')
-const { DEMO_EMAIL, DEMO_PASSWORD, DEMO_USERNAME, DEMO_SESSION_TTL, demoGuard, getOrCreateDemoUser } = demo
-const makeUser = () => ({ id: 42, email: DEMO_EMAIL, password: 'hash', userName: DEMO_USERNAME, name: 'Zling Demo', isEmailVerified: true })
+const { DEMO_EMAIL, DEMO_PASSWORD, DEMO_USERNAME, DEMO_AVATAR_URL, DEMO_SESSION_TTL, demoGuard, getOrCreateDemoUser } = demo
+const makeUser = () => ({ id: 42, email: DEMO_EMAIL, password: 'hash', userName: DEMO_USERNAME, name: 'Zling Demo', avatarUrl: DEMO_AVATAR_URL, isEmailVerified: true })
 const bcrypt = { hash: async (pass, rounds) => { assert.equal(pass, DEMO_PASSWORD); assert.equal(rounds, 10); return 'hash' }, compare: async (input, hash) => input === DEMO_PASSWORD && hash === 'hash' }
 
 function response() {
@@ -23,7 +23,7 @@ test('demo account provisioned once, preverified, notifications off, password ha
   let user, creates=0
   const prisma={user:{findUnique:async()=>user,create:async({data})=>{
     creates++;assert.equal(data.email,DEMO_EMAIL);assert.equal(data.userName,DEMO_USERNAME)
-    assert.equal(data.password,'hash');assert.equal(data.isEmailVerified,true)
+    assert.equal(data.password,'hash');assert.equal(data.isEmailVerified,true);assert.equal(data.avatarUrl,DEMO_AVATAR_URL)
     assert.equal(data.enableEmailNotifications,false);assert.equal(data.enablePushNotifications,false)
     user={...data,id:42};return user
   }}}
@@ -130,4 +130,15 @@ test('websocket requires matching verified session and never registers demo clie
   await real.getAuth()('5')
   assert.equal(service.userSockets.get(5).size,1)
   assert.equal(real.userId,5)
+})
+
+test('existing demo without avatar is backfilled without changing other data',async()=>{
+  let user={...makeUser(),avatarUrl:null},updates=0
+  const prisma={user:{findUnique:async()=>user,update:async({where,data})=>{
+    updates++;assert.deepEqual(where,{id:42});assert.deepEqual(data,{avatarUrl:DEMO_AVATAR_URL})
+    user={...user,...data};return user
+  }}}
+  assert.equal((await getOrCreateDemoUser(prisma,bcrypt)).avatarUrl,DEMO_AVATAR_URL)
+  assert.equal((await getOrCreateDemoUser(prisma,bcrypt)).avatarUrl,DEMO_AVATAR_URL)
+  assert.equal(updates,1)
 })

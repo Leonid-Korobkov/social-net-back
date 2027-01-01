@@ -1,6 +1,7 @@
 const DEMO_EMAIL = 'demo@zling.test'
 const DEMO_PASSWORD = 'ZlingDemo1!' // intentionally public; this account is read-only
 const DEMO_USERNAME = 'zling_demo'
+const DEMO_AVATAR_URL = '/demo-avatar.svg'
 const DEMO_SESSION_TTL = 2 * 60 * 60
 
 function isDemoEmail(email) {
@@ -23,6 +24,7 @@ async function getOrCreateDemoUser(prisma, bcrypt) {
           password: await bcrypt.hash(DEMO_PASSWORD, 10),
           userName: DEMO_USERNAME,
           name: 'Zling Demo',
+          avatarUrl: DEMO_AVATAR_URL,
           bio: 'Демонстрационный аккаунт. Только просмотр.',
           isEmailVerified: true,
           showEmail: false,
@@ -42,6 +44,13 @@ async function getOrCreateDemoUser(prisma, bcrypt) {
   if (!user || user.userName !== DEMO_USERNAME || !user.isEmailVerified ||
       !(await bcrypt.compare(DEMO_PASSWORD, user.password))) {
     throw new Error('Demo account has conflicting data')
+  }
+  // Existing demos created before the avatar was added receive it on next login.
+  if (!user.avatarUrl) {
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: { avatarUrl: DEMO_AVATAR_URL }
+    })
   }
   return user
 }
@@ -72,4 +81,4 @@ function demoDenied(res) {
   return res.status(403).json({ error: 'Демо-аккаунт доступен только для просмотра. Для изменений создайте свой аккаунт.' })
 }
 
-module.exports = { DEMO_EMAIL, DEMO_PASSWORD, DEMO_USERNAME, DEMO_SESSION_TTL, isDemoEmail, isDemoUsername, isDemoUser, getOrCreateDemoUser, demoGuard, demoDenied }
+module.exports = { DEMO_EMAIL, DEMO_PASSWORD, DEMO_USERNAME, DEMO_AVATAR_URL, DEMO_SESSION_TTL, isDemoEmail, isDemoUsername, isDemoUser, getOrCreateDemoUser, demoGuard, demoDenied }
