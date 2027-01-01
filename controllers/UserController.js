@@ -215,7 +215,12 @@ const UserController = {
       })
 
       // Отправляем email с кодом
-      await emailService.sendVerificationEmail(email, verificationCode)
+      const sent = await emailService.sendVerificationEmail(normalizedEmail, verificationCode)
+      if (!sent) return res.status(503).json({
+        error: 'Аккаунт создан, но письмо пока не отправлено. Войдите, чтобы запросить код повторно.',
+        requiresVerification: true,
+        userId: user.id
+      })
 
       console.log(
         `[REGISTER] User: ${user.email} (${user.userName}), IP: ${req.ip || req.headers['x-forwarded-for'] || req.connection.remoteAddress}`
@@ -374,7 +379,10 @@ const UserController = {
         })
 
         // Отправляем email с кодом
-        await emailService.sendVerificationEmail(user.email, verificationCode)
+        const sent = await emailService.sendVerificationEmail(user.email, verificationCode)
+        if (!sent) return res.status(503).json({
+          error: 'Не удалось отправить код подтверждения. Попробуйте позже.'
+        })
 
         // Сбрасываем счетчик неудачных попыток, но не даем войти
         await prisma.user.update({
@@ -1029,7 +1037,10 @@ const UserController = {
       })
 
       // Отправляем email с кодом
-      await emailService.sendVerificationEmail(user.email, verificationCode)
+      const sent = await emailService.sendVerificationEmail(user.email, verificationCode)
+      if (!sent) return res.status(503).json({
+        error: 'Не удалось отправить код подтверждения. Попробуйте позже.'
+      })
 
       res.json({ message: 'Код подтверждения отправлен повторно.' })
     } catch (error) {
@@ -1069,7 +1080,10 @@ const UserController = {
         }
       })
 
-      await emailService.sendPasswordResetCode(email, resetCode)
+      const sent = await emailService.sendPasswordResetCode(user.email, resetCode)
+      if (!sent) return res.status(503).json({
+        error: 'Не удалось отправить код сброса пароля. Попробуйте позже.'
+      })
 
       res.json({ message: 'Код сброса пароля отправлен на ваш email.' })
     } catch (error) {

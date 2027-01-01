@@ -6,300 +6,62 @@ const ResetPasswordEmail = require('../emails/ResetPasswordEmail').default
 const NewLoginEmail = require('../emails/NewLoginEmail').default
 const NewPostEmail = require('../emails/NewPostEmail').default
 const NewCommentEmail = require('../emails/NewCommentEmail').default
+const { createMailTransport } = require('./mail-transport')
 
 class EmailService {
   constructor() {
-    // Configure transporter using explicit host/port settings from environment.
-    // Using the generic "service: 'gmail'" option can cause connection issues in
-    // hosted environments (e.g., Render) where TLS negotiation differs.
-    // We now respect SMTP_HOST, SMTP_PORT and SMTP_SECURE variables.
-    this.transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT) || 587,
-      secure: process.env.SMTP_SECURE === 'true', // true for 465, false for other ports
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
-      },
-      tls: {
-        rejectUnauthorized: false
-      },
-      pool: true,
-      maxConnections: 5,
-      maxMessages: 100,
-      rateDelta: 1000,
-      rateLimit: 5
+    this.transport = createMailTransport({
+      createSmtp: options => nodemailer.createTransport(options)
     })
   }
 
-  async sendVerificationEmail(email, code) {
+  async deliver(to, subject, template, props, category) {
     try {
-      const emailHtml = await render(
-        VerificationEmail({ verificationCode: code })
-      )
-
-      const mailOptions = {
-        from: {
-          name: 'Zling',
-          address: process.env.SMTP_FROM
-        },
-        to: email,
-        subject: 'Zling - Подтверждение аккаунта',
-        html: emailHtml,
-        headers: {
-          'X-Mailer': 'Zling Mailer'
-        },
-        dsn: {
-          id: 'verification-email',
-          return: 'headers',
-          notify: ['failure', 'delay'],
-          recipient: process.env.SMTP_FROM
-        }
-      }
-
-      const info = await this.transporter.sendMail(mailOptions)
-      console.log('Email sent:', info.response)
+      const html = await render(template(props))
+      const result = await this.transport.send({ to, subject, html, category })
+      console.log('[Mail] accepted', result.provider, category, result.id)
       return true
     } catch (error) {
-      console.error('Error sending email:', error)
-      if (error.response) {
-        console.error('SMTP Response:', error.response)
-      }
-      if (error.responseCode) {
-        console.error('SMTP Response Code:', error.responseCode)
-      }
+      // Only a bounded, safe status is logged; do not log API/SMTP payloads,
+      // verification codes, recipient addresses, or credentials.
+      const message = error?.message || ''
+      const safe = /^(Resend rejected mail \(HTTP \d{3}\)|Resend configuration missing|Resend did not acknowledge mail|SMTP configuration missing)$/.test(message)
+        ? message : 'Mail request failed'
+      console.error('[Mail] failed', category, safe)
       return false
     }
   }
 
-  async sendPasswordResetEmail(email, resetToken) {
-    try {
-      const emailHtml = await render(ResetPasswordEmail({ resetToken }))
-
-      const mailOptions = {
-        from: {
-          name: 'Zling',
-          address: process.env.SMTP_FROM
-        },
-        to: email,
-        subject: 'Сброс пароля в Zling',
-        html: emailHtml,
-        headers: {
-          'X-Mailer': 'Zling Mailer'
-        },
-        dsn: {
-          id: 'password-reset-email',
-          return: 'headers',
-          notify: ['failure', 'delay'],
-          recipient: process.env.SMTP_FROM
-        }
-      }
-
-      const info = await this.transporter.sendMail(mailOptions)
-      console.log('Email sent:', info.response)
-      return true
-    } catch (error) {
-      console.error('Error sending email:', error)
-      if (error.response) {
-        console.error('SMTP Response:', error.response)
-      }
-      if (error.responseCode) {
-        console.error('SMTP Response Code:', error.responseCode)
-      }
-      return false
-    }
+  sendVerificationEmail(email, code) {
+    return this.deliver(email, 'Zling - Подтверждение аккаунта',
+      VerificationEmail, { verificationCode: code }, 'verification')
   }
 
-  async sendPasswordResetCode(email, code) {
-    try {
-      const emailHtml = await render(ResetPasswordEmail({ resetCode: code }))
-
-      const mailOptions = {
-        from: {
-          name: 'Zling',
-          address: process.env.SMTP_FROM
-        },
-        to: email,
-        subject: 'Сброс пароля в Zling',
-        html: emailHtml,
-        headers: {
-          'X-Mailer': 'Zling Mailer'
-        },
-        dsn: {
-          id: 'password-reset-email',
-          return: 'headers',
-          notify: ['failure', 'delay'],
-          recipient: process.env.SMTP_FROM
-        }
-      }
-
-      const info = await this.transporter.sendMail(mailOptions)
-      console.log('Email sent:', info.response)
-      return true
-    } catch (error) {
-      console.error('Error sending email:', error)
-      if (error.response) {
-        console.error('SMTP Response:', error.response)
-      }
-      if (error.responseCode) {
-        console.error('SMTP Response Code:', error.responseCode)
-      }
-      return false
-    }
+  sendPasswordResetEmail(email, resetToken) {
+    return this.deliver(email, 'Сброс пароля в Zling',
+      ResetPasswordEmail, { resetToken }, 'password_reset')
   }
 
-  async sendNewLoginEmail(ipAddress, device, location, loginTime, userEmail) {
-    try {
-      const emailHtml = await render(
-        NewLoginEmail({
-          ipAddress,
-          device,
-          location,
-          loginTime,
-          userEmail
-        })
-      )
-
-      const mailOptions = {
-        from: {
-          name: 'Zling',
-          address: process.env.SMTP_FROM
-        },
-        to: userEmail,
-        subject: 'Zling - Новый вход в аккаунт',
-        html: emailHtml,
-        headers: {
-          'X-Mailer': 'Zling Mailer'
-        },
-        dsn: {
-          id: 'new-login-email',
-          return: 'headers',
-          notify: ['failure', 'delay'],
-          recipient: process.env.SMTP_FROM
-        }
-      }
-
-      const info = await this.transporter.sendMail(mailOptions)
-      console.log('New login email sent:', info.response)
-      return true
-    } catch (error) {
-      console.error('Error sending new login email:', error)
-      if (error.response) {
-        console.error('SMTP Response:', error.response)
-      }
-      if (error.responseCode) {
-        console.error('SMTP Response Code:', error.responseCode)
-      }
-      return false
-    }
+  sendPasswordResetCode(email, code) {
+    return this.deliver(email, 'Сброс пароля в Zling',
+      ResetPasswordEmail, { resetCode: code }, 'password_reset')
   }
 
-  async sendNewPostEmail(
-    subscriberEmail,
-    authorName,
-    postContent,
-    postId,
-    postPreviewImage
-  ) {
-    try {
-      const emailHtml = await render(
-        NewPostEmail({
-          authorName,
-          postContent,
-          postId,
-          postPreviewImage
-        })
-      )
-
-      const mailOptions = {
-        from: {
-          name: 'Zling',
-          address: process.env.SMTP_FROM
-        },
-        to: subscriberEmail,
-        subject: `Новый пост от ${authorName} в Zling!`,
-        html: emailHtml,
-        headers: {
-          'X-Mailer': 'Zling Mailer'
-        },
-        dsn: {
-          id: 'new-post-email',
-          return: 'headers',
-          notify: ['failure', 'delay'],
-          recipient: process.env.SMTP_FROM
-        }
-      }
-
-      const info = await this.transporter.sendMail(mailOptions)
-      console.log('New post email sent:', info.response)
-      return true
-    } catch (error) {
-      console.error('Error sending new post email:', error)
-      if (error.response) {
-        console.error('SMTP Response:', error.response)
-      }
-      if (error.responseCode) {
-        console.error('SMTP Response Code:', error.responseCode)
-      }
-      return false
-    }
+  sendNewLoginEmail(ipAddress, device, location, loginTime, userEmail) {
+    return this.deliver(userEmail, 'Zling - Новый вход в аккаунт',
+      NewLoginEmail, { ipAddress, device, location, loginTime, userEmail }, 'new_login')
   }
 
-  async sendNewCommentEmail(
-    to,
-    commenterName,
-    commentText,
-    postId,
-    postAuthorUserName,
-    userEmail,
-    postContent,
-    postPreviewImage
-  ) {
-    try {
-      const emailHtml = await render(
-        NewCommentEmail({
-          commenterName,
-          commentText,
-          postId,
-          postAuthorUserName,
-          userEmail,
-          postContent,
-          postPreviewImage
-        })
-      )
+  sendNewPostEmail(subscriberEmail, authorName, postContent, postId, postPreviewImage) {
+    return this.deliver(subscriberEmail, `Новый пост от ${authorName} в Zling!`,
+      NewPostEmail, { authorName, postContent, postId, postPreviewImage }, 'new_post')
+  }
 
-      const mailOptions = {
-        from: {
-          name: 'Zling',
-          address: process.env.SMTP_FROM
-        },
-        to,
-        subject: `Новый комментарий к вашему посту в Zling!`,
-        html: emailHtml,
-        headers: {
-          'X-Mailer': 'Zling Mailer'
-        },
-        dsn: {
-          id: 'new-comment-email',
-          return: 'headers',
-          notify: ['failure', 'delay'],
-          recipient: process.env.SMTP_FROM
-        }
-      }
-
-      const info = await this.transporter.sendMail(mailOptions)
-      console.log('New comment email sent:', info.response)
-      return true
-    } catch (error) {
-      console.error('Error sending new comment email:', error)
-      if (error.response) {
-        console.error('SMTP Response:', error.response)
-      }
-      if (error.responseCode) {
-        console.error('SMTP Response Code:', error.responseCode)
-      }
-      return false
-    }
+  sendNewCommentEmail(to, commenterName, commentText, postId, postAuthorUserName,
+    userEmail, postContent, postPreviewImage) {
+    return this.deliver(to, 'Новый комментарий к вашему посту в Zling!',
+      NewCommentEmail, { commenterName, commentText, postId, postAuthorUserName,
+        userEmail, postContent, postPreviewImage }, 'new_comment')
   }
 }
 

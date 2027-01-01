@@ -14,6 +14,7 @@ const {
 } = require('../controllers')
 
 const { authMiddleware, loginLimiter } = require('../middleware/auth.middleware')
+const { emailLimiter, confirmationLimiter } = require('../middleware/email-rate-limit')
 const {
   uploadMultiple,
   processMedia,
@@ -62,9 +63,9 @@ const optimizeImage = async (req, res, next) => {
 }
 
 // Маршрутизация для пользователя
-router.post('/auth/register', UserController.register)
-router.post('/auth/verify-email', UserController.verifyEmail)
-router.post('/auth/resend-verification', UserController.resendVerification)
+router.post('/auth/register', emailLimiter, UserController.register)
+router.post('/auth/verify-email', confirmationLimiter, UserController.verifyEmail)
+router.post('/auth/resend-verification', emailLimiter, UserController.resendVerification)
 router.post('/auth/login', loginLimiter, UserController.login)
 router.post('/auth/logout', authMiddleware, UserController.logout)
 router.post(
@@ -72,9 +73,9 @@ router.post(
   authMiddleware,
   UserController.logoutAllDevices
 )
-router.post('/auth/forgot-password', UserController.forgotPassword)
-router.post('/auth/verify-reset-code', UserController.verifyResetCode)
-router.post('/auth/reset-password', UserController.resetPassword)
+router.post('/auth/forgot-password', emailLimiter, UserController.forgotPassword)
+router.post('/auth/verify-reset-code', confirmationLimiter, UserController.verifyResetCode)
+router.post('/auth/reset-password', confirmationLimiter, UserController.resetPassword)
 
 router.get('/current', authMiddleware, UserController.currentUser)
 router.get(

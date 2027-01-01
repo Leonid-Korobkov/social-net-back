@@ -2,7 +2,7 @@ const crypto = require('crypto')
 
 // Генерация 6-значного кода подтверждения
 const generateVerificationCode = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString()
+  return crypto.randomInt(100000, 1000000).toString()
 }
 
 // Генерация CSRF токена
